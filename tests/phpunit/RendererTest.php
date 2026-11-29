@@ -3,6 +3,8 @@
 namespace Moegirl\ImgTag\Tests;
 
 use Moegirl\ImgTag\Renderer;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 if (!class_exists(Renderer::class)) {
@@ -12,10 +14,12 @@ if (!class_exists(Renderer::class)) {
 /**
  * @covers \Moegirl\ImgTag\Renderer
  */
+#[CoversClass(Renderer::class)]
 class RendererTest extends TestCase {
   /**
    * @dataProvider provideCheckUrlMatchCases
    */
+  #[DataProvider('provideCheckUrlMatchCases')]
   public function testCheckUrlMatch(string $url, array $patterns, bool $expected): void {
     $this->assertSame($expected, Renderer::checkUrlMatch($url, $patterns));
   }
@@ -284,6 +288,7 @@ class RendererTest extends TestCase {
   /**
    * @dataProvider provideValidateSrcAgainstListsCases
    */
+  #[DataProvider('provideValidateSrcAgainstListsCases')]
   public function testValidateSrcAgainstLists(
     string $src,
     mixed $whiteList,
