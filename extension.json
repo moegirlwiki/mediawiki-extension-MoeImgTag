@@ -1,11 +1,12 @@
 {
   "name": "MoeImgTag",
   "author": [
-    "[https://github.com/dragon-fish dragon-fish]"
+    "[https://github.com/dragon-fish dragon-fish]",
+    "[https://github.com/lovelyCARDINAL 星海]"
   ],
   "url": "https://github.com/moegirlwiki/mediawiki-extension-MoeImgTag",
   "descriptionmsg": "imgtag-desc",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "license-name": "MIT",
   "type": "parserhook",
   "AutoloadNamespaces": {
