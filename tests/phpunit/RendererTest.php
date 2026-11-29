@@ -1,0 +1,351 @@
+<?php
+
+namespace Moegirl\ImgTag\Tests;
+
+use Moegirl\ImgTag\Renderer;
+use PHPUnit\Framework\TestCase;
+
+if (!class_exists(Renderer::class)) {
+  require_once __DIR__ . '/../../includes/Renderer.php';
+}
+
+/**
+ * @covers \Moegirl\ImgTag\Renderer
+ */
+class RendererTest extends TestCase {
+  /**
+   * @dataProvider provideCheckUrlMatchCases
+   */
+  public function testCheckUrlMatch(string $url, array $patterns, bool $expected): void {
+    $this->assertSame($expected, Renderer::checkUrlMatch($url, $patterns));
+  }
+
+  public static function provideCheckUrlMatchCases(): array {
+    return [
+      // #4 安全绕过用例与基础主机匹配
+      'issue4 substring bypass rejected' => [
+        'https://mobile.moegirl.org.cn.example.com/a.png',
+        ['*.moegirl.org.cn'],
+        false,
+      ],
+      'issue4 suffix concatenation rejected' => [
+        'https://evilmoegirl.org.cn/a.png',
+        ['*.moegirl.org.cn'],
+        false,
+      ],
+      'issue4 https wildcard works' => [
+        'https://img.example.com/a.png',
+        ['https://*.example.com'],
+        true,
+      ],
+      'exact host matches http and https' => [
+        'http://example.com/path/to/img.png',
+        ['example.com'],
+        true,
+      ],
+      'exact host does not match subdomain' => [
+        'https://sub.example.com/img.png',
+        ['example.com'],
+        false,
+      ],
+      'exact host does not match suffix domain' => [
+        'https://notexample.com/img.png',
+        ['example.com'],
+        false,
+      ],
+
+      // 通配符前导 *. 语义
+      'wildcard does not match root domain' => [
+        'https://example.com/img.png',
+        ['*.example.com'],
+        false,
+      ],
+      'wildcard matches single-level subdomain' => [
+        'https://sub.example.com/img.png',
+        ['*.example.com'],
+        true,
+      ],
+      'wildcard matches multi-level subdomain' => [
+        'https://a.b.c.example.com/img.png',
+        ['*.example.com'],
+        true,
+      ],
+      'non-leading wildcard pattern rejected' => [
+        'https://evilmoegirl.org.cn/a.png',
+        ['*moegirl.org.cn'],
+        false,
+      ],
+      'middle wildcard pattern rejected' => [
+        'https://a.cdn.b.example.com/a.png',
+        ['*.cdn.*.example.com'],
+        false,
+      ],
+      'bare wildcard rejected' => [
+        'https://example.com/a.png',
+        ['*'],
+        false,
+      ],
+      'trailing-dot wildcard *. rejected' => [
+        'https://example.com/a.png',
+        ['*.'],
+        false,
+      ],
+      'wildcard in path pattern rejected' => [
+        'https://example.com/path/img.png',
+        ['https://example.com/path/*'],
+        false,
+      ],
+
+      // 协议限定
+      'scheme-qualified pattern matches matching scheme' => [
+        'https://example.com/img.png',
+        ['https://example.com'],
+        true,
+      ],
+      'scheme-qualified pattern rejects different scheme' => [
+        'http://example.com/img.png',
+        ['https://example.com'],
+        false,
+      ],
+      'wildcard with scheme rejects different scheme' => [
+        'http://sub.example.com/img.png',
+        ['https://*.example.com'],
+        false,
+      ],
+      'non-http scheme url rejected' => [
+        'ftp://example.com/img.png',
+        ['example.com'],
+        false,
+      ],
+
+      // 路径段前缀匹配
+      'path prefix matches exact path' => [
+        'https://example.com/path',
+        ['https://example.com/path'],
+        true,
+      ],
+      'path prefix matches nested path' => [
+        'https://example.com/path/to/resource.png',
+        ['https://example.com/path'],
+        true,
+      ],
+      'path prefix does not match partial segment (/pathology)' => [
+        'https://example.com/pathology/img.png',
+        ['https://example.com/path'],
+        false,
+      ],
+      'path prefix with trailing slash matches nested path' => [
+        'https://example.com/path/img.png',
+        ['https://example.com/path/'],
+        true,
+      ],
+      'path prefix with trailing slash does not match bare segment' => [
+        'https://example.com/path',
+        ['https://example.com/path/'],
+        false,
+      ],
+      'dot-segment traversal cannot escape path prefix' => [
+        'https://example.com/path/../other/img.png',
+        ['https://example.com/path'],
+        false,
+      ],
+      'encoded dot-segment traversal cannot escape path prefix' => [
+        'https://example.com/path/%2e%2e/other/img.png',
+        ['https://example.com/path'],
+        false,
+      ],
+      'double slashes remain distinct from single slash' => [
+        'https://example.com/a//b/img.png',
+        ['https://example.com/a/b'],
+        false,
+      ],
+      'backslash in authority normalized before matching' => [
+        'https://example.com\\evil.com/img.png',
+        ['evil.com'],
+        false,
+      ],
+
+      // 大小写敏感性
+      'scheme and host are case-insensitive' => [
+        'HTTPS://SUB.EXAMPLE.COM/path/img.png',
+        ['https://*.Example.com/path'],
+        true,
+      ],
+      'path matching is case-sensitive' => [
+        'https://example.com/Path/img.png',
+        ['https://example.com/path'],
+        false,
+      ],
+
+      // 端口处理
+      'bare host matches non-default port' => [
+        'http://example.com:8080/img.png',
+        ['example.com'],
+        true,
+      ],
+      'scheme-qualified pattern without port rejects non-default port' => [
+        'https://example.com:8443/img.png',
+        ['https://example.com'],
+        false,
+      ],
+      'scheme-qualified pattern without port matches explicit default port' => [
+        'https://example.com:443/img.png',
+        ['https://example.com'],
+        true,
+      ],
+      'explicit port pattern matches matching port' => [
+        'https://example.com:8443/img.png',
+        ['https://example.com:8443'],
+        true,
+      ],
+      'explicit port pattern rejects different port' => [
+        'https://example.com:9000/img.png',
+        ['https://example.com:8443'],
+        false,
+      ],
+      'protocol-relative pattern without port rejects non-default port' => [
+        '//example.com:8080/img.png',
+        ['//example.com'],
+        false,
+      ],
+      'protocol-relative pattern without port matches scheme-less default' => [
+        '//example.com/img.png',
+        ['//example.com'],
+        true,
+      ],
+    ];
+  }
+
+  /**
+   * @dataProvider provideValidateSrcAgainstListsCases
+   */
+  public function testValidateSrcAgainstLists(
+    string $src,
+    mixed $whiteList,
+    mixed $blackList,
+    mixed $blackListExceptions,
+    ?string $expectedErrorKey
+  ): void {
+    $this->assertSame(
+      $expectedErrorKey,
+      Renderer::validateSrcAgainstLists($src, $whiteList, $blackList, $blackListExceptions)
+    );
+  }
+
+  public static function provideValidateSrcAgainstListsCases(): array {
+    return [
+      'empty lists allow normal http url' => [
+        'https://example.com/img.png',
+        [],
+        [],
+        [],
+        null,
+      ],
+      'empty lists allow url containing .. segment' => [
+        'https://example.com/a/../b.png',
+        [],
+        [],
+        [],
+        null,
+      ],
+      'empty src rejected' => [
+        '   ',
+        [],
+        [],
+        [],
+        'imgtag-empty-src',
+      ],
+      'dangerous scheme rejected' => [
+        'javascript:alert(1)',
+        [],
+        [],
+        [],
+        'imgtag-invalid-src',
+      ],
+      'url-encoded dangerous scheme rejected' => [
+        '%6aavascript:alert(1)',
+        [],
+        [],
+        [],
+        'imgtag-invalid-src',
+      ],
+      'control character in url rejected' => [
+        "https://example.com/img.png\n",
+        ['example.com'],
+        [],
+        [],
+        'imgtag-invalid-src',
+      ],
+      'whitelist only allows matching url' => [
+        'https://sub.moegirl.org.cn/a.png',
+        ['*.moegirl.org.cn'],
+        [],
+        [],
+        null,
+      ],
+      'whitelist only rejects non-matching url' => [
+        'https://other.com/a.png',
+        ['*.moegirl.org.cn'],
+        [],
+        [],
+        'imgtag-not-whitelisted-src',
+      ],
+      'blacklist only blocks matching url' => [
+        'https://bad.example.com/a.png',
+        [],
+        ['bad.example.com'],
+        [],
+        'imgtag-blacklisted-src',
+      ],
+      'whitelist + blacklist: whitelist passes but blacklist blocks' => [
+        'https://bad.example.com/a.png',
+        ['*.example.com'],
+        ['bad.example.com'],
+        [],
+        'imgtag-blacklisted-src',
+      ],
+      'blacklist + exceptions: exception rescues blacklisted url' => [
+        'https://cdn.example.com/public/a.png',
+        [],
+        ['*.example.com'],
+        ['https://cdn.example.com/public'],
+        null,
+      ],
+      'blacklist + exceptions: non-matching path still blocked' => [
+        'https://cdn.example.com/private/a.png',
+        [],
+        ['*.example.com'],
+        ['https://cdn.example.com/public'],
+        'imgtag-blacklisted-src',
+      ],
+      'blacklist exceptions cannot bypass whitelist' => [
+        'https://evil.com/a.png',
+        ['*.example.com'],
+        ['evil.com'],
+        ['evil.com'],
+        'imgtag-not-whitelisted-src',
+      ],
+      'falsey non-array config fails closed' => [
+        'https://example.com/a.png',
+        false,
+        [],
+        [],
+        'imgtag-invalid-config',
+      ],
+      'non-string blacklist item fails closed' => [
+        'https://example.com/a.png',
+        [],
+        [123],
+        [],
+        'imgtag-invalid-config',
+      ],
+      'malformed wildcard *. in exceptions fails closed' => [
+        'https://example.com/a.png',
+        [],
+        [],
+        ['*.'],
+        'imgtag-invalid-config',
+      ],
+    ];
+  }
+}

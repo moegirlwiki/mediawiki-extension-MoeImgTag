@@ -5,5 +5,6 @@
   "imgtag-invalid-src": "Invalid <code>src</code> attribute.",
   "imgtag-not-whitelisted-src": "The <code>src</code> attribute is not whitelisted.",
   "imgtag-blacklisted-src": "The <code>src</code> attribute is blacklisted.",
-  "imgtag-invalid-config": "Invalid MoeImgTag whitelist or blacklist configuration. Please contact a site administrator."
+  "imgtag-invalid-config": "Invalid MoeImgTag URL list configuration. Please contact a site administrator.",
+  "config-desc-imgtagblacklistexceptions": "Exceptions to the image source blacklist. URLs matching this list are not blocked by the blacklist."
 }

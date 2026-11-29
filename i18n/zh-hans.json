@@ -5,5 +5,6 @@
   "imgtag-invalid-src": "无效的 <code>src</code> 属性",
   "imgtag-not-whitelisted-src": "该 <code>src</code> 属性未被列入白名单。",
   "imgtag-blacklisted-src": "该 <code>src</code> 属性被列入黑名单。",
-  "imgtag-invalid-config": "MoeImgTag 白名单或黑名单配置无效，请联系站点管理员。"
+  "imgtag-invalid-config": "MoeImgTag 名单配置无效，请联系站点管理员。",
+  "config-desc-imgtagblacklistexceptions": "图片源黑名单的例外列表。匹配此列表的 URL 不会被黑名单拦截。"
 }

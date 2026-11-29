@@ -60,7 +60,27 @@ wfLoadExtension( 'MoeImgTag' );
 
 ## 配置项
 
-### 黑名单&白名单
+### 黑名单 & 白名单
+
+| 配置项 | 含义 |
+| --- | --- |
+| `$wgMoeImgTagWhitelist` | 非空时，只有匹配的 URL 可以加载；为空（默认 `[]`）时不做白名单限制 |
+| `$wgMoeImgTagBlacklist` | 匹配的 URL 被拦截（默认 `[]`） |
+| `$wgMoeImgTagBlacklistExceptions` | 黑名单的例外：匹配的 URL 不受黑名单拦截（默认 `[]`） |
+
+判定规则：
+
+```text
+放行 = 通过白名单（白名单为空视为全部通过）
+     且（未命中黑名单 或 命中黑名单例外）
+```
+
+> `$wgMoeImgTagBlacklistExceptions` 只能将命中 `$wgMoeImgTagBlacklist` 的 URL 放行，不能绕过 `$wgMoeImgTagWhitelist`。
+> 此外，本扩展仅校验输出到 `<img>` 标签的初始 `src` URL（不会在服务端代理请求或跟随 HTTP 重定向）。
+
+#### 规则格式
+
+每个配置项的规则格式相同，支持以下写法（通配符仅支持主机名前导 `*.`）：
 
 ```php
 $wgMoeImgTagWhitelist = [
@@ -70,14 +90,27 @@ $wgMoeImgTagWhitelist = [
     'https://*.example.com',
     'https://example.com/only/allow/this/path',
 ];
-$wgMoeImgTagBlacklist = [
-    // format is the same as whitelist
-];
 ```
 
-白名单和黑名单互相排斥，如果同时设置，则只会使用白名单。
+具体匹配语义可参考 [Renderer::checkUrlMatch](./includes/Renderer.php) 的实现。
 
-匹配的规则可以参考 [Renderer::checkUrlMatch](./includes/Renderer.php) 的实现。
+#### 常见配置示例
+
+```php
+// 1. 仅放行白名单
+$wgMoeImgTagWhitelist = [ $wgServer, '*.moegirl.org.cn' ];
+
+// 2. 仅禁止黑名单
+$wgMoeImgTagBlacklist = [ 'bad.example.com' ];
+
+// 3. 黑名单基础上放行部分子域名/路径
+$wgMoeImgTagBlacklist = [ '*.example.com' ];
+$wgMoeImgTagBlacklistExceptions = [ 'good.example.com', 'https://cdn.example.com/public' ];
+
+// 4. 白名单基础上屏蔽一部分
+$wgMoeImgTagWhitelist = [ '*.example.com' ];
+$wgMoeImgTagBlacklist = [ 'bad.example.com' ];
+```
 
 > [!TIP]
 > 设置白名单的时候，别忘了把本站域名加上，最简单的方式是：

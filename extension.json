@@ -37,6 +37,10 @@
       "descriptionmsg": "config-desc-addimgtagblacklist",
       "value": []
     },
+    "MoeImgTagBlacklistExceptions": {
+      "descriptionmsg": "config-desc-imgtagblacklistexceptions",
+      "value": []
+    },
     "MoeImgTagFixSelfClosing": {
       "descriptionmsg": "config-desc-enable-self-closing",
       "value": false
