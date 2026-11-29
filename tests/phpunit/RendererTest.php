@@ -90,6 +90,11 @@ class RendererTest extends TestCase {
         ['*.'],
         false,
       ],
+      'encoded asterisk is not a wildcard marker' => [
+        'https://sub.example.com/a.png',
+        ['%2A.example.com'],
+        false,
+      ],
       'wildcard in path pattern rejected' => [
         'https://example.com/path/img.png',
         ['https://example.com/path/*'],
@@ -115,6 +120,16 @@ class RendererTest extends TestCase {
       'non-http scheme url rejected' => [
         'ftp://example.com/img.png',
         ['example.com'],
+        false,
+      ],
+      'encoded control character in source rejected' => [
+        'https://example.com/img.png%0A',
+        ['example.com'],
+        false,
+      ],
+      'leading control character in pattern rejected' => [
+        'https://example.com/img.png',
+        ["\texample.com"],
         false,
       ],
 
@@ -158,6 +173,21 @@ class RendererTest extends TestCase {
         'https://example.com/a//b/img.png',
         ['https://example.com/a/b'],
         false,
+      ],
+      'terminal single dot preserves the empty path segment' => [
+        'https://example.com/a//.',
+        ['https://example.com/a//'],
+        true,
+      ],
+      'terminal encoded double dot preserves the empty path segment' => [
+        'https://example.com/a//b/.%2E',
+        ['https://example.com/a//'],
+        true,
+      ],
+      'query and fragment do not affect path matching' => [
+        'https://example.com/path/img.png?size=2&size=3#section',
+        ['https://example.com/path'],
+        true,
       ],
       'backslash in authority normalized before matching' => [
         'https://example.com\\evil.com/img.png',
@@ -203,6 +233,26 @@ class RendererTest extends TestCase {
         ['https://example.com:8443'],
         false,
       ],
+      'signed source port rejected' => [
+        'https://example.com:+443/img.png',
+        ['https://example.com'],
+        false,
+      ],
+      'signed pattern port rejected' => [
+        'https://example.com:8443/img.png',
+        ['https://example.com:+8443'],
+        false,
+      ],
+      'largest allowed port works with explicit pattern port' => [
+        'https://example.com:65535/img.png',
+        ['https://example.com:65535'],
+        true,
+      ],
+      'out of range port rejected even for a bare pattern' => [
+        'https://example.com:65536/img.png',
+        ['example.com'],
+        false,
+      ],
       'protocol-relative pattern without port rejects non-default port' => [
         '//example.com:8080/img.png',
         ['//example.com'],
@@ -211,6 +261,21 @@ class RendererTest extends TestCase {
       'protocol-relative pattern without port matches scheme-less default' => [
         '//example.com/img.png',
         ['//example.com'],
+        true,
+      ],
+      'protocol-relative pattern honors the default port of an explicit scheme' => [
+        'https://example.com:80/img.png',
+        ['//example.com'],
+        false,
+      ],
+      'bracketed IPv4 is not an IPv6 literal' => [
+        'https://[127.0.0.1]/img.png',
+        ['[127.0.0.1]'],
+        false,
+      ],
+      'IPv6 spelling does not affect port-qualified host matching' => [
+        'https://[2001:0DB8:0:0:0:0:0:1]:8443/img.png',
+        ['https://[2001:db8::1]:8443'],
         true,
       ],
     ];
@@ -317,6 +382,13 @@ class RendererTest extends TestCase {
         ['*.example.com'],
         ['https://cdn.example.com/public'],
         'imgtag-blacklisted-src',
+      ],
+      'all lists match: exception permits a whitelisted source' => [
+        'https://cdn.example.com/public/a.png',
+        ['*.example.com'],
+        ['cdn.example.com'],
+        ['https://cdn.example.com/public'],
+        null,
       ],
       'blacklist exceptions cannot bypass whitelist' => [
         'https://evil.com/a.png',

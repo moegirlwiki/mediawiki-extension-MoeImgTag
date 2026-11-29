@@ -76,7 +76,7 @@ wfLoadExtension( 'MoeImgTag' );
 ```
 
 > `$wgMoeImgTagBlacklistExceptions` 只能将命中 `$wgMoeImgTagBlacklist` 的 URL 放行，不能绕过 `$wgMoeImgTagWhitelist`。
-> 此外，本扩展仅校验输出到 `<img>` 标签的初始 `src` URL（不会在服务端代理请求或跟随 HTTP 重定向）。
+> 本扩展校验 `<img>` 的初始 `src` URL，并移除 `srcset`。若图片服务器返回 HTTP 重定向，浏览器会自行跟随，重定向目标不受这些名单检查。
 
 #### 规则格式
 
@@ -92,7 +92,9 @@ $wgMoeImgTagWhitelist = [
 ];
 ```
 
-具体匹配语义可参考 [Renderer::checkUrlMatch](./includes/Renderer.php) 的实现。
+- 仅允许 HTTP(S) 图片来源。主机名不区分大小写，`*.example.com` 匹配各级子域名，但不包含 `example.com` 自身。
+- 裸主机名可匹配任意端口，带协议或以 `//` 开头的规则默认匹配相应协议的默认端口。需要限定其他端口时，可在规则中显式指定。
+- 路径区分大小写，按完整路径段匹配。例如 `/path` 匹配 `/path` 和 `/path/image.png`，不匹配 `/pathology`。查询参数和片段不参与匹配，规则中应省略它们。
 
 #### 常见配置示例
 

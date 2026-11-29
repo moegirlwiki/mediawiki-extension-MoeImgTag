@@ -19,13 +19,14 @@ class Renderer {
   private static array $listConfigCache = [];
 
   public static function createImgElement(array $attribs = []) {
-    $src = $attribs['src'] ?? '';
+    $src = trim($attribs['src'] ?? '', ' ');
 
     // {{filepath:xxx|nowiki}} 可能会给出一个奇怪的 url，我们简单地处理一下
     if (strpos($src, '&#58;//') !== false) {
       // 替换 &#58; 为 :
       $src = str_replace('&#58;//', '://', $src);
     }
+    $src = self::normalizeUrlSlashes($src);
     // 如果开头是 //，我们补全协议
     if (strpos($src, '//') === 0) {
       $src = "https:$src";
@@ -57,6 +58,8 @@ class Renderer {
       'class' => $attribs['class'] ?? '',
     ]);
     $attribs = Sanitizer::validateTagAttributes($attribs, 'img');
+    // srcset 可覆盖已校验的 src，扩展只支持单一图片来源。
+    unset($attribs['srcset']);
 
     // 如果没有设置 loading 属性，则默认为 lazy
     if (isset($attribs['loading']) && $attribs['loading'] === 'eager') {
@@ -74,14 +77,14 @@ class Renderer {
   }
 
   public static function renderImgTag($input, array $args, Parser $parser, PPFrame $ppframe) {
-    $src = isset($args['src']) ? trim($args['src']) : '';
+    $src = isset($args['src']) ? trim($args['src'], ' ') : '';
     $class = isset($args['class']) ? $args['class'] : '';
 
     // 在某些极其抽象的使用场景下，src 会出现在 $input 中
     // 比如用户错写成 <img>$input</img> 或者 {{ #tag:img | $input }}
     // 不论如何，我们还是处理一下
     if (empty($src) && !empty($input)) {
-      $src = trim($input);
+      $src = trim($input, ' ');
     }
 
     if (empty($src)) {
@@ -127,12 +130,12 @@ class Renderer {
   private static function extractParserFunctionOptions(array $options): array {
     $results = [];
     foreach ($options as $option) {
-      $pair = array_map('trim', explode('=', $option, 2));
-      if (count($pair) === 2) {
-        $results[$pair[0]] = $pair[1];
-      }
-      if (count($pair) === 1) {
-        $results[$pair[0]] = true;
+      $pair = explode('=', $option, 2);
+      $key = trim($pair[0]);
+      if (isset($pair[1]) && $key === 'src') {
+        $results[$key] = trim($pair[1], ' ');
+      } else {
+        $results[$key] = isset($pair[1]) ? trim($pair[1]) : true;
       }
     }
     return $results;
@@ -143,7 +146,7 @@ class Renderer {
    * 注意：本扩展仅控制渲染输出到浏览器的初始 src URL，不代理请求也不跟踪服务端重定向。
    */
   public static function validateSrc($src = '') {
-    $src = trim((string)$src);
+    $src = trim((string)$src, ' ');
     $status = Status::newGood();
 
     if (empty($src)) {
@@ -167,17 +170,9 @@ class Renderer {
     mixed $blackList = [],
     mixed $blackListExceptions = []
   ): ?string {
-    $src = trim($src);
+    $src = trim($src, ' ');
     if (empty($src)) {
       return 'imgtag-empty-src';
-    }
-
-    // 禁止危险协议与编码绕过
-    $decodedSrc = urldecode($src);
-    if (preg_match('/[\x00-\x1f\x7f]/', $decodedSrc) ||
-        preg_match('/^\s*(data:|blob:|javascript:|vbscript:|file:|ftp:)/i', $src) ||
-        preg_match('/^\s*(data:|blob:|javascript:|vbscript:|file:|ftp:)/i', $decodedSrc)) {
-      return 'imgtag-invalid-src';
     }
 
     $parsedSrc = self::parseHttpUrl($src);
@@ -310,36 +305,12 @@ class Renderer {
   }
 
   private static function parseHttpUrl(string $url): ?array {
-    if (preg_match('/[\x00-\x1f\x7f]/', $url)) {
-      return null;
-    }
-
-    $url = trim($url);
-    if ($url === '') {
-      return null;
-    }
-
-    $splitPos = strcspn($url, '?#');
-    $normalized = str_replace('\\', '/', substr($url, 0, $splitPos)) . substr($url, $splitPos);
-
-    $parsed = parse_url($normalized);
-    if ($parsed === false || !isset($parsed['host']) || $parsed['host'] === '') {
+    $parsed = self::parseUrlWithAuthority(self::normalizeUrlSlashes(trim($url, ' ')));
+    if ($parsed === null) {
       return null;
     }
 
     $scheme = isset($parsed['scheme']) ? strtolower($parsed['scheme']) : '';
-    if ($scheme !== '') {
-      if ($scheme !== 'http' && $scheme !== 'https') {
-        return null;
-      }
-    } elseif (!str_starts_with($normalized, '//')) {
-      return null;
-    }
-
-    if (isset($parsed['port']) && ($parsed['port'] < 1 || $parsed['port'] > 65535)) {
-      return null;
-    }
-
     $host = self::canonicalizeHost($parsed['host'], false);
     if ($host === null) {
       return null;
@@ -351,6 +322,31 @@ class Renderer {
       'port' => $parsed['port'] ?? self::getDefaultPort($scheme),
       'path' => self::normalizePath($parsed['path'] ?? '/'),
     ];
+  }
+
+  private static function normalizeUrlSlashes(string $url): string {
+    $pathEnd = strcspn($url, '?#');
+    return str_replace('\\', '/', substr($url, 0, $pathEnd)) . substr($url, $pathEnd);
+  }
+
+  private static function parseUrlWithAuthority(string $url): ?array {
+    if (preg_match('/[\x00-\x1f\x7f]/', rawurldecode($url)) ||
+        !preg_match('~\A(?:https?:)?//([^/?#]+)~i', $url, $matches)) {
+      return null;
+    }
+
+    // parse_url 接受带符号的端口。这里只允许十进制端口。
+    $hostAndPort = substr(strrchr('@' . $matches[1], '@'), 1);
+    if (!preg_match('/\A(?:\[[^\]]+\]|[^:\[\]]+)(?::[0-9]*)?\z/', $hostAndPort)) {
+      return null;
+    }
+
+    $parsed = parse_url($url);
+    if ($parsed === false || !isset($parsed['host']) ||
+        (isset($parsed['port']) && ($parsed['port'] < 1 || $parsed['port'] > 65535))) {
+      return null;
+    }
+    return $parsed;
   }
 
   private static function parsePattern(string $pattern): ?array {
@@ -367,29 +363,16 @@ class Renderer {
   }
 
   private static function parsePatternUncached(string $pattern): ?array {
-    $pattern = trim($pattern);
-    if ($pattern === '' || preg_match('/[\x00-\x1f\x7f]/', $pattern)) {
-      return null;
-    }
-
-    $hasScheme = strpos($pattern, '://') !== false;
+    $pattern = trim($pattern, ' ');
+    $hasScheme = preg_match('~\A[a-z][a-z0-9+.-]*://~i', $pattern);
     $isProtocolRelative = str_starts_with($pattern, '//');
-    $parsed = parse_url(($hasScheme || $isProtocolRelative) ? $pattern : '//' . $pattern);
-    if ($parsed === false || !isset($parsed['host']) || $parsed['host'] === '') {
+    $parsed = self::parseUrlWithAuthority(($hasScheme || $isProtocolRelative) ? $pattern : '//' . $pattern);
+    if ($parsed === null) {
       return null;
     }
 
     if (isset($parsed['user']) || isset($parsed['pass']) ||
         isset($parsed['query']) || isset($parsed['fragment'])) {
-      return null;
-    }
-
-    $scheme = isset($parsed['scheme']) ? strtolower($parsed['scheme']) : null;
-    if ($scheme !== null && $scheme !== 'http' && $scheme !== 'https') {
-      return null;
-    }
-
-    if (isset($parsed['port']) && ($parsed['port'] < 1 || $parsed['port'] > 65535)) {
       return null;
     }
 
@@ -413,7 +396,7 @@ class Renderer {
     }
 
     return [
-      'scheme' => $scheme,
+      'scheme' => isset($parsed['scheme']) ? strtolower($parsed['scheme']) : null,
       'isProtocolRelative' => $isProtocolRelative,
       'host' => $host,
       'wildcardSuffix' => str_starts_with($host, '*.') ? substr($host, 1) : null,
@@ -485,37 +468,26 @@ class Renderer {
       return null;
     }
 
-    $host = strtolower(rawurldecode($host));
-    if ($host === '' || strlen($host) > self::MAX_RAW_HOST_LENGTH) {
-      return null;
-    }
-
-    // 通配符仅支持前导 *.，其他位置出现 * 一律视为非法规则
-    if (strpos($host, '*') !== false) {
-      if (!$allowWildcard || !str_starts_with($host, '*.')) {
-        return null;
-      }
-      $rest = substr($host, 2);
-      if ($rest === '' || $rest === '.' || strpos($rest, '*') !== false) {
-        return null;
-      }
-    }
-
     if (str_starts_with($host, '[') && str_ends_with($host, ']')) {
-      $packed = @inet_pton(substr($host, 1, -1));
-      return $packed === false ? null : '[' . inet_ntop($packed) . ']';
+      $ip = substr($host, 1, -1);
+      if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) === false) {
+        return null;
+      }
+      return '[' . inet_ntop(inet_pton($ip)) . ']';
     }
 
+    $wildcard = $allowWildcard && str_starts_with($host, '*.');
+    $host = strtolower(rawurldecode($wildcard ? substr($host, 2) : $host));
     if (str_ends_with($host, '.')) {
       $host = substr($host, 0, -1);
     }
     if ($host === '' || strlen($host) > self::MAX_HOST_LENGTH || $host[0] === '.' ||
         str_ends_with($host, '.') || strpos($host, '..') !== false ||
-        preg_match('/[\x00-\x1f\x7f\s\/\\\\@:?#\[\]<>^`{|}]/', $host)) {
+        preg_match('/[\x00-\x1f\x7f\s\/\\\\%*@:?#\[\]<>^`{|}]/', $host)) {
       return null;
     }
 
-    return $host;
+    return $wildcard ? '*.' . $host : $host;
   }
 
   private static function normalizePath(string $path): string {
@@ -523,32 +495,20 @@ class Renderer {
     $segments = explode('/', $trimmed);
     $resolved = [];
     $lastIndex = count($segments) - 1;
-    $endsWithSlash = false;
-
     foreach ($segments as $idx => $segment) {
       $lower = strtolower($segment);
-      if ($lower === '.' || $lower === '%2e') {
-        if ($idx === $lastIndex) {
-          $endsWithSlash = true;
-        }
-        continue;
-      }
       if ($lower === '..' || $lower === '%2e%2e' || $lower === '.%2e' || $lower === '%2e.') {
         array_pop($resolved);
-        if ($idx === $lastIndex) {
-          $endsWithSlash = true;
-        }
+      } elseif ($lower !== '.' && $lower !== '%2e') {
+        $resolved[] = $segment;
         continue;
       }
-      $resolved[] = $segment;
+      if ($idx === $lastIndex) {
+        $resolved[] = '';
+      }
     }
 
-    $normalized = '/' . implode('/', $resolved);
-    if ($endsWithSlash && $normalized !== '/' && !str_ends_with($normalized, '/')) {
-      $normalized .= '/';
-    }
-
-    return $normalized;
+    return '/' . implode('/', $resolved);
   }
 
   private static function getDefaultPort(string $scheme): ?int {
