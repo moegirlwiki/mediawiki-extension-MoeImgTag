@@ -297,6 +297,16 @@ class RendererTest extends TestCase {
         ['https://[2001:db8::1]:8443'],
         true,
       ],
+      'IPv4-mapped IPv6 matches IPv4 rule' => [
+        'https://[::ffff:192.0.2.1]/img.png',
+        ['192.0.2.1'],
+        true,
+      ],
+      'IPv6 loopback does not match IPv4 rule' => [
+        'https://[::1]/img.png',
+        ['0.0.0.1'],
+        false,
+      ],
       'canonical IPv4 matches a standard literal rule' => [
         'https://192.0.2.1/img.png',
         ['192.0.2.1'],
@@ -426,6 +436,27 @@ class RendererTest extends TestCase {
         ['0300.0.2.1'],
         [],
         'imgtag-invalid-config',
+      ],
+      'IPv4-mapped IPv6 dotted form blocked by IPv4 blacklist' => [
+        'http://[::ffff:127.0.0.1]/img.png',
+        [],
+        ['127.0.0.1'],
+        [],
+        'imgtag-blacklisted-src',
+      ],
+      'IPv4-mapped IPv6 hex form blocked by IPv4 blacklist' => [
+        'http://[0:0:0:0:0:ffff:7f00:0001]/img.png',
+        [],
+        ['127.0.0.1'],
+        [],
+        'imgtag-blacklisted-src',
+      ],
+      'IPv4 blocked by IPv4-mapped IPv6 blacklist rule' => [
+        'http://127.0.0.1/img.png',
+        [],
+        ['[::ffff:127.0.0.1]'],
+        [],
+        'imgtag-blacklisted-src',
       ],
       'whitelist only allows matching url' => [
         'https://sub.moegirl.org.cn/a.png',

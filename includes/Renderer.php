@@ -479,7 +479,15 @@ class Renderer {
       if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) === false) {
         return null;
       }
-      return '[' . inet_ntop(inet_pton($ip)) . ']';
+      $packed = inet_pton($ip);
+      if ($packed === false) {
+        return null;
+      }
+      // 将 IPv4-mapped IPv6（::ffff:0:0/96）归一化为四段十进制 IPv4，防止绕过 IPv4 黑名单
+      if (str_starts_with($packed, "\0\0\0\0\0\0\0\0\0\0\xff\xff")) {
+        return inet_ntop(substr($packed, 12, 4));
+      }
+      return '[' . inet_ntop($packed) . ']';
     }
 
     $wildcard = $allowWildcard && str_starts_with($host, '*.');
